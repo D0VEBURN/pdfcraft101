@@ -425,6 +425,8 @@ pub struct PdfCraftApp {
     pub(crate) updater: craft::update::updater::Updater,
     /// The desktop app asks for a newer release once it has started (Preferences permitting).
     pub(crate) startup_check: bool,
+    /// Standalone desktop builds never check for or install upstream updates.
+    pub(crate) standalone_build: bool,
     /// Lists the Print dialog's printers in the background (the desktop app sets it; see
     /// [`PrinterSource`]).
     pub printer_source: Option<PrinterSource>,

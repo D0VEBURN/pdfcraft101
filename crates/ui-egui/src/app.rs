@@ -364,6 +364,7 @@ impl PdfCraftApp {
             #[cfg(not(target_arch = "wasm32"))]
             updater,
             startup_check: false,
+            standalone_build: false,
             printer_source: None,
             options_source: None,
             default_paper_source: None,
@@ -802,7 +803,7 @@ impl eframe::App for PdfCraftApp {
     /// Starts an update that waits for the exit. On macOS the process ends before the app is dropped.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         #[cfg(not(target_arch = "wasm32"))]
-        if !crate::settings::is_nightly() {
+        if !self.standalone_build && !crate::settings::is_nightly() {
             self.updater.start_pending_update();
         }
         if let Some(at_exit) = self.at_exit.take() {

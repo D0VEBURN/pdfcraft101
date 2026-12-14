@@ -594,9 +594,60 @@ fn comment_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, tool: comments::Co
     }
 
     // Apply a picked fill to the selected markup as well as the tool default.
-    let before = app.comment_prefs.style(tool);
-    let pick = comments::quick_bar_controls(ui, tool, &mut app.comment_prefs, &app.recent_colours);
-    let after = app.comment_prefs.style(tool);
+    // Show the selected comment's actual styling, without changing the next comment's defaults just by selecting it.
+    let mut shown_prefs = app.comment_prefs.clone();
+    if let Some((_, _, p)) = &target {
+        if p.restylable {
+            if let Some(color) = p.color { shown_prefs.set_color(tool, color); }
+            if p.fillable { shown_prefs.set_fill(tool, p.fill); }
+            if let Some(width) = p.width { shown_prefs.set_width(tool, width); }
+            shown_prefs.set_opacity(tool, p.opacity);
+        }
+    }
+    let before = shown_prefs.style(tool);
+    let pick = comments::quick_bar_controls(ui, tool, &mut shown_prefs, &app.recent_colours);
+    let after = shown_prefs.style(tool);
+    if before.color != after.color { app.comment_prefs.set_color(tool, after.color); }
+    if before.fill != after.fill { app.comment_prefs.set_fill(tool, after.fill); }
+    if before.width != after.width { app.comment_prefs.set_width(tool, after.width); }
+    if before.opacity != after.opacity {
+        app.comment_prefs.set_opacity(tool, after.opacity);
+        app.comment_prefs.set_part_opacity(tool, None, None);
+    }
+    app.comment_prefs.pinned = shown_prefs.pinned;
+    if let Some((page, index, props)) = &target {
+        if props.restylable {
+            let width = (before.width != after.width && props.width.is_some()).then_some(after.width);
+            let opacity = (before.opacity != after.opacity).then_some(after.opacity);
+            if width.is_some() || opacity.is_some() {
+                app.apply_edit(ui.ctx(), Edit::StyleAnnotation {
+                    page: *page, index: *index, color: None, opacity, width, endings: None,
+                });
+            }
+            // Use the engine's actual PDF line endings, not a decorative overlay.
+            if tool == comments::CommentTool::Callout {
+                if let Some(endings) = &props.endings {
+                    if let Some(ending) = endings.first() {
+                        let options: Vec<Entry<usize>> = pdfcraft_engine::LineEnding::ALL.iter().enumerate()
+                            .map(|(i, e)| Entry::new(i, e.name().to_string())).collect();
+                        if let Some(old) = pdfcraft_engine::LineEnding::ALL.iter().position(|e| e == ending) {
+                            let mut at = old;
+                            Select::new("Arrowhead".to_string(), Bind::bound(&mut at), &options).show(ui);
+                            if at != old {
+                                if let Some(e) = pdfcraft_engine::LineEnding::ALL.get(at) {
+                                    let mut new = endings.clone();
+                                    new[0] = *e;
+                                    app.apply_edit(ui.ctx(), Edit::StyleAnnotation {
+                                        page: *page, index: *index, color: None, opacity: None, width: None, endings: Some(new),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if before.fill != after.fill
         && let Some((page, index, props)) = &target
         && props.restylable && props.fillable && props.fill != after.fill
