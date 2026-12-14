@@ -556,8 +556,53 @@ fn comment_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, tool: comments::Co
             });
         }
     }
-    // The selected comments this tool made take the colour too (locked ones keep theirs).
+    // Keep text sizing next to the other markup controls, rather than in a modal dialog.
+    let target = app.active_ids().and_then(|(view, id)| {
+        let (page, index) = app.views.get(view)?.session.comments.primary()?;
+        let doc = app.session.get(id)?;
+        if !doc.allows_annotation()
+            || !doc.info.annotations.iter().any(|a| a.page == page && a.index == index && !a.locked && comments::made_by(a, tool))
+        {
+            return None;
+        }
+        Some((page, index, doc.comment_props(page, index)?))
+    });
+    if let Some(mut size) = app.comment_prefs.font_size(tool) {
+        let mut committed = false;
+        comments::popover_from(
+            ui,
+            tl!("Font size"),
+            |ui| IconButton::new(IconId::new("a-large-small")).label(tl!("Font size")).show(ui).response,
+            |ui| {
+                let field = SliderField::new(tl!("Font size"), Bind::bound(&mut size), 1.0..=400.0)
+                    .scale(SliderScale::Log)
+                    .typed_decimals(2)
+                    .unit_kind(UnitKind::Points)
+                    .show(ui);
+                committed |= field.edit.events.committed().is_some();
+                false
+            },
+        );
+        app.comment_prefs.set_font_size(tool, size);
+        if committed
+            && let Some((page, index, props)) = &target
+            && props.restylable
+            && props.font_size.is_some_and(|old| (old - size).abs() > 0.001)
+        {
+            app.apply_edit(ui.ctx(), Edit::FontSizeAnnotation { page: *page, index: *index, size });
+        }
+    }
+
+    // Apply a picked fill to the selected markup as well as the tool default.
+    let before = app.comment_prefs.style(tool);
     let pick = comments::quick_bar_controls(ui, tool, &mut app.comment_prefs, &app.recent_colours);
+    let after = app.comment_prefs.style(tool);
+    if before.fill != after.fill
+        && let Some((page, index, props)) = &target
+        && props.restylable && props.fillable && props.fill != after.fill
+    {
+        app.apply_edit(ui.ctx(), Edit::FillAnnotation { page: *page, index: *index, fill: after.fill });
+    }
     if let Some(color) = pick.colour
         && let Some((_, id)) = app.active_ids()
         && app.session.get(id).is_some_and(|doc| doc.allows_annotation())
@@ -565,10 +610,27 @@ fn comment_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, tool: comments::Co
         app.colour_selection(ui.ctx(), color, |a| comments::made_by(a, tool));
     }
     if let Some(request) = pick.request {
+        let fill = request.key == "comment.tool.fill";
         open_picker(app, request, move |app: &mut PdfCraftApp, ctx: &egui::Context, picked_colour: Srgba| {
             let color = from_srgba(picked_colour);
-            if app.active_ids().and_then(|(_, id)| app.session.get(id)).is_some_and(|doc| doc.allows_annotation()) {
-                app.colour_selection(ctx, color, |a| comments::made_by(a, tool));
+            if fill {
+                app.comment_prefs.set_fill(tool, Some(color));
+                let target = app.active_ids().and_then(|(view, id)| {
+                    let (page, index) = app.views.get(view)?.session.comments.primary()?;
+                    let doc = app.session.get(id)?;
+                    let eligible = doc.allows_annotation()
+                        && doc.info.annotations.iter().any(|a| a.page == page && a.index == index && !a.locked && comments::made_by(a, tool))
+                        && doc.comment_props(page, index).is_some_and(|p| p.restylable && p.fillable);
+                    eligible.then_some((page, index))
+                });
+                if let Some((page, index)) = target {
+                    app.apply_edit(ctx, Edit::FillAnnotation { page, index, fill: Some(color) });
+                }
+            } else {
+                app.comment_prefs.set_color(tool, color);
+                if app.active_ids().and_then(|(_, id)| app.session.get(id)).is_some_and(|doc| doc.allows_annotation()) {
+                    app.colour_selection(ctx, color, |a| comments::made_by(a, tool));
+                }
             }
         });
     }
