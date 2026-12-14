@@ -627,7 +627,14 @@ impl PdfCraftApp {
             .scale(Scale::new(crate::ui_scale::zoom(self.ui_scale, system, native)))
             // Wheel notches scale through the canvas's wheel line; touchpad points through this gain (#1904).
             .wheel_speed(WheelSpeed::new(1.0, self.scroll_speed.touchpad_gain()));
-        if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
+        // Keep Graphite's geometry and neutral surfaces, with RELIANTpdf's red accents.
+        static RELIANT_THEME: std::sync::OnceLock<Option<Arc<craft::theme::ThemeDef>>> = std::sync::OnceLock::new();
+        let theme = RELIANT_THEME.get_or_init(|| {
+            craft::theme::format::parse(include_bytes!("../themes/reliantpdf.json")).ok().map(|file| Arc::new(file.theme))
+        });
+        if let Some(theme) = theme {
+            root = root.library_theme(Arc::clone(theme));
+        } else if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
             root.set_theme(theme);
         }
         root.sizes = Arc::clone(sizes);
